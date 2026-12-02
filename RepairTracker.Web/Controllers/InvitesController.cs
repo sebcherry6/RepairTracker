@@ -52,7 +52,6 @@ public class InvitesController(
             property.Nickname ?? property.AddressLine1, link, now + Lifetime));
     }
 
-    // Placeholder so the link above has somewhere to point. Built properly in step 3.
     private const string UnusableMessage =
     "This invite link isn't valid. It may have expired or already been used. Ask your landlord for a new one.";
 
@@ -102,7 +101,14 @@ public class InvitesController(
             return View(ClearPasswords(model));
         }
 
-        await users.AddToRoleAsync(user, Roles.Tenant);
+        var addedRole = await users.AddToRoleAsync(user, Roles.Tenant);
+        if (!addedRole.Succeeded)
+        {
+            // Shouldn't happen (the roles are seeded on startup), but never leave an account without a role.
+            // Returning without CommitAsync rolls the new account back.
+            ModelState.AddModelError(string.Empty, "Your account couldn't be set up. Please try again.");
+            return View(ClearPasswords(model));
+        }
 
         invite.MarkUsed(user.Id, now);
         db.Tenancies.Add(new Tenancy
