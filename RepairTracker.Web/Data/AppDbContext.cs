@@ -59,6 +59,10 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : IdentityDbCo
             e.HasOne<Property>().WithMany().HasForeignKey(i => i.PropertyId).OnDelete(DeleteBehavior.Restrict);
             e.HasOne<IdentityUser>().WithMany().HasForeignKey(i => i.CreatedById).OnDelete(DeleteBehavior.Restrict);
             e.HasOne<IdentityUser>().WithMany().HasForeignKey(i => i.UsedById).OnDelete(DeleteBehavior.Restrict);
+
+            // Version stamp SQL Server changes on every update. If two requests try to use
+            // the same invite at once, the second save fails instead of using it twice.
+            e.Property<byte[]>("RowVersion").IsRowVersion();
         });
     }
 }

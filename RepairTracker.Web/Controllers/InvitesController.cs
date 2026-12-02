@@ -13,6 +13,7 @@ namespace RepairTracker.Web.Controllers;
 public class InvitesController(
     AppDbContext db,
     UserManager<IdentityUser> users,
+    SignInManager<IdentityUser> signIn,
     TimeProvider clock) : Controller
 {
     public static readonly TimeSpan Lifetime = TimeSpan.FromDays(7);
@@ -52,7 +53,115 @@ public class InvitesController(
     }
 
     // Placeholder so the link above has somewhere to point. Built properly in step 3.
+    private const string UnusableMessage =
+    "This invite link isn't valid. It may have expired or already been used. Ask your landlord for a new one.";
+
+    private const string SignedInMessage =
+        "You're already signed in. Sign out, then open the invite link again to create your tenant account.";
+
     [AllowAnonymous]
     [HttpGet]
-    public IActionResult Accept(string token) => Content("Invite accepted page - coming in step 3.");
+    public async Task<IActionResult> Accept(string? token)
+    {
+        if (User.Identity?.IsAuthenticated == true) return Unavailable(SignedInMessage);
+
+        var found = await FindUsableInviteAsync(token);
+        if (found is null) return Unavailable(UnusableMessage);
+
+        ViewData["Address"] = AddressOf(found.Value.Property);
+        return View(new AcceptInviteViewModel { Token = token! });
+    }
+
+    [AllowAnonymous]
+    [HttpPost]
+    public async Task<IActionResult> Accept(AcceptInviteViewModel model)
+    {
+        if (User.Identity?.IsAuthenticated == true) return Unavailable(SignedInMessage);
+
+        // Check the invite again - the GET check doesn't protect the POST
+        var found = await FindUsableInviteAsync(model.Token);
+        if (found is null) return Unavailable(UnusableMessage);
+
+        var (invite, property) = found.Value;
+        ViewData["Address"] = AddressOf(property);
+
+        if (!ModelState.IsValid) return View(ClearPasswords(model));
+
+        var now = clock.GetUtcNow().UtcDateTime;
+        var email = model.Email.Trim();
+        var user = new IdentityUser { UserName = email, Email = email };
+
+        // All or nothing: the account, role, tenancy and used invite are saved together or not at all
+        await using var transaction = await db.Database.BeginTransactionAsync();
+
+        var created = await users.CreateAsync(user, model.Password);
+        if (!created.Succeeded)
+        {
+            foreach (var error in created.Errors)
+                ModelState.AddModelError(string.Empty, error.Description);
+            return View(ClearPasswords(model));
+        }
+
+        await users.AddToRoleAsync(user, Roles.Tenant);
+
+        invite.MarkUsed(user.Id, now);
+        db.Tenancies.Add(new Tenancy
+        {
+            Id = Guid.NewGuid(),
+            PropertyId = property.Id,
+            TenantId = user.Id,
+            StartDate = DateOnly.FromDateTime(now)
+        });
+
+        try
+        {
+            await db.SaveChangesAsync();
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            // Someone used this link a moment earlier. Leaving without CommitAsync
+            // rolls back the transaction, including the account created above.
+            return Unavailable(UnusableMessage);
+        }
+
+        await transaction.CommitAsync();
+
+        await signIn.SignInAsync(user, isPersistent: false);
+        return RedirectToAction("Index", "Home");
+    }
+
+    // Finds a tenant invite that can still be used, plus its property. Null if there isn't one.
+    private async Task<(Invitation Invite, Property Property)?> FindUsableInviteAsync(string? token)
+    {
+        // Real tokens are 43 characters, so anything empty or huge isn't worth hashing
+        if (string.IsNullOrEmpty(token) || token.Length > 100) return null;
+
+        var hash = InviteTokens.Hash(token);
+        var invite = await db.Invitations.FirstOrDefaultAsync(i => i.TokenHash == hash);
+
+        if (invite is null
+            || !invite.IsUsable(clock.GetUtcNow().UtcDateTime)
+            || invite.Role != Roles.Tenant
+            || invite.PropertyId is null)
+            return null;
+
+        var property = await db.Properties.AsNoTracking().FirstAsync(p => p.Id == invite.PropertyId);
+        return (invite, property);
+    }
+
+    // The tenant sees the real address, not the landlord's private nickname for the place
+    private static string AddressOf(Property p) => $"{p.AddressLine1}, {p.Town} {p.Postcode}";
+
+    private ViewResult Unavailable(string message)
+    {
+        ViewData["Message"] = message;
+        return View("Unavailable");
+    }
+
+    private static AcceptInviteViewModel ClearPasswords(AcceptInviteViewModel model)
+    {
+        model.Password = "";
+        model.ConfirmPassword = "";
+        return model;
+    }
 }
