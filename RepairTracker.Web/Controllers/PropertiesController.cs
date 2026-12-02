@@ -10,14 +10,68 @@ namespace RepairTracker.Web.Controllers;
 
 // Landlords only. Tenants and contractors get Access Denied here.
 [Authorize(Roles = Roles.Landlord)]
-public class PropertiesController(AppDbContext db, UserManager<IdentityUser> users) : Controller
+public class PropertiesController(AppDbContext db, UserManager<IdentityUser> users, TimeProvider clock) : Controller
 {
     // Signed-in user's id, straight from their auth cookie - never from the form
     private string LandlordId => users.GetUserId(User)!;
+    // Today's date in UTC, from the injectable clock so tests can change it
+    private DateOnly Today => DateOnly.FromDateTime(clock.GetUtcNow().UtcDateTime);
 
     // Every query starts here, so a landlord can only ever touch their own rows
     private IQueryable<Property> MyProperties =>
         db.Properties.Where(p => p.LandlordId == LandlordId);
+
+    [HttpGet]
+    public async Task<IActionResult> Details(Guid id)
+    {
+        var property = await MyProperties.AsNoTracking().FirstOrDefaultAsync(p => p.Id == id);
+        if (property is null) return NotFound();
+
+        // Join to the users table so the page can show each tenant's email
+        var rows = await db.Tenancies
+            .AsNoTracking()
+            .Where(t => t.PropertyId == id)
+            .Join(db.Users, t => t.TenantId, u => u.Id,
+                (t, u) => new TenancyRow(t.Id, u.Email!, t.StartDate, t.EndDate))
+            .OrderByDescending(r => r.StartDate)
+            .ToListAsync();
+
+        // Same rule as Tenancy.IsCurrent: the end date is the last day, so it still counts
+        var today = Today;
+        bool isCurrent(TenancyRow r) => r.StartDate <= today && (r.EndDate is null || today <= r.EndDate);
+
+        return View(new PropertyDetailsViewModel
+        {
+            Property = property,
+            Current = rows.Where(isCurrent).ToList(),
+            Past = rows.Where(r => !isCurrent(r)).ToList()
+        });
+    }
+
+    [HttpPost]
+    public async Task<IActionResult> EndTenancy(Guid tenancyId, DateOnly lastDay)
+    {
+        // Only finds the tenancy if it's at one of my properties - same ownership rule as everywhere else
+        var tenancy = await db.Tenancies
+            .Where(t => t.Id == tenancyId)
+            .Join(MyProperties, t => t.PropertyId, p => p.Id, (t, p) => t)
+            .FirstOrDefaultAsync();
+        if (tenancy is null) return NotFound();
+
+        try
+        {
+            tenancy.End(lastDay);
+            await db.SaveChangesAsync();
+            TempData["Status"] = $"Tenancy ends on {lastDay:dd/MM/yyyy}.";
+        }
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException)
+        {
+            // The domain class refused (ended already, or before it started) - show its reason
+            TempData["Error"] = ex.Message;
+        }
+
+        return RedirectToAction(nameof(Details), new { id = tenancy.PropertyId });
+    }
 
     [HttpGet]
     public async Task<IActionResult> Index()

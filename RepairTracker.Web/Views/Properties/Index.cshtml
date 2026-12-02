@@ -28,7 +28,7 @@ else
             {
                 <tr>
                     <td>
-                        @(p.Nickname ?? p.AddressLine1)
+                        <a asp-action="Details" asp-route-id="@p.Id">@(p.Nickname ?? p.AddressLine1)</a>
                         @if (p.Nickname is not null)
                         {
                             <div class="small text-muted">@p.AddressLine1</div>
