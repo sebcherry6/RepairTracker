@@ -12,7 +12,7 @@ using RepairTracker.Web.Data;
 namespace RepairTracker.Web.Data.Migrations
 {
     [DbContext(typeof(AppDbContext))]
-    [Migration("20261202091130_AddInvitationRowVersion")]
+    [Migration("20261202092003_AddInvitationRowVersion")]
     partial class AddInvitationRowVersion
     {
         /// <inheritdoc />
@@ -246,6 +246,11 @@ namespace RepairTracker.Web.Data.Migrations
                         .IsRequired()
                         .HasMaxLength(20)
                         .HasColumnType("nvarchar(20)");
+
+                    b.Property<byte[]>("RowVersion")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("rowversion");
 
                     b.Property<string>("TokenHash")
                         .IsRequired()
