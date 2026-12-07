@@ -31,6 +31,9 @@
                             <li class="nav-item">
                                 <a class="nav-link text-dark" asp-controller="Properties" asp-action="Index">Properties</a>
                             </li>
+                            <li class="nav-item">
+                                <a class="nav-link text-dark" asp-controller="Issues" asp-action="Index">Issues</a>
+                            </li>
                         }
                         @if (User.IsInRole(RepairTracker.Domain.Roles.Tenant))
                         {

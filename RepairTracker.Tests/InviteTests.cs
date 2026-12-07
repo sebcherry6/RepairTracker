@@ -141,6 +141,9 @@ public class InviteTests(TestApp app) : IClassFixture<TestApp>
             ["lastDay"] = lastDay.ToString("yyyy-MM-dd")
         });
         response.EnsureRedirect();
+        // The details page lists the tenant (it also proves the tenants query runs)
+        var details = await landlord.Browser.GetAsync($"/Properties/Details/{property}");
+        details.EnsureSuccessStatusCode();
 
         using var scope = app.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();

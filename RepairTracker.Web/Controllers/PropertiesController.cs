@@ -27,13 +27,14 @@ public class PropertiesController(AppDbContext db, UserManager<IdentityUser> use
         var property = await MyProperties.AsNoTracking().FirstOrDefaultAsync(p => p.Id == id);
         if (property is null) return NotFound();
 
-        // Join to the users table so the page can show each tenant's email
+        // Join to the users table so the page can show each tenant's email.
+        // Sort before turning rows into TenancyRow - EF can't see inside a record's constructor to sort by it.
         var rows = await db.Tenancies
             .AsNoTracking()
             .Where(t => t.PropertyId == id)
-            .Join(db.Users, t => t.TenantId, u => u.Id,
-                (t, u) => new TenancyRow(t.Id, u.Email!, t.StartDate, t.EndDate))
-            .OrderByDescending(r => r.StartDate)
+            .Join(db.Users, t => t.TenantId, u => u.Id, (t, u) => new { Tenancy = t, u.Email })
+            .OrderByDescending(x => x.Tenancy.StartDate)
+            .Select(x => new TenancyRow(x.Tenancy.Id, x.Email!, x.Tenancy.StartDate, x.Tenancy.EndDate))
             .ToListAsync();
 
         // Same rule as Tenancy.IsCurrent: the end date is the last day, so it still counts
