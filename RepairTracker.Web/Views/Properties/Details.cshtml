@@ -80,5 +80,6 @@ else
 
 <p class="mt-4">
     <a asp-action="Edit" asp-route-id="@p.Id">Edit address</a> ·
+    <a asp-controller="Issues" asp-action="Index" asp-route-propertyId="@p.Id">Issues at this property</a> ·
     <a asp-action="Index">Back to properties</a>
 </p>

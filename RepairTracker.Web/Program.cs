@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using RepairTracker.Web.Data;
+using RepairTracker.Web.Security;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -61,7 +62,13 @@ builder.Services.ConfigureApplicationCookie(options =>
 
     options.ExpireTimeSpan = TimeSpan.FromHours(8);
     options.SlidingExpiration = true;
+
 });
+
+// Who can do what to which property or issue - see Security/IssueAuthorizationHandlers.cs
+builder.Services.AddScoped<PropertyAccess>();
+builder.Services.AddScoped<IAuthorizationHandler, ReportIssueHandler>();
+builder.Services.AddScoped<IAuthorizationHandler, ViewIssueHandler>();
 
 var app = builder.Build();
 

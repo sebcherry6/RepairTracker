@@ -1,0 +1,59 @@
+﻿@model LandlordIssuesViewModel
+@{
+    ViewData["Title"] = "Issues";
+}
+
+<h1>Issues</h1>
+
+@* GET form: filters go in the URL, so a filtered list can be bookmarked or refreshed *@
+<form method="get" asp-action="Index" class="row g-2 align-items-end mb-3">
+    <div class="col-auto">
+        <label for="propertyId" class="form-label">Property</label>
+        <select id="propertyId" name="propertyId" class="form-select"
+                asp-items="@(new SelectList(Model.Properties, "Value", "Text", Model.PropertyId?.ToString()))">
+            <option value="">All properties</option>
+        </select>
+    </div>
+    <div class="col-auto form-check ms-2 mb-2">
+        <input id="showClosed" name="showClosed" type="checkbox" value="true"
+               class="form-check-input" checked="@Model.ShowClosed" />
+        <label for="showClosed" class="form-check-label">Include closed</label>
+    </div>
+    <div class="col-auto">
+        <button type="submit" class="btn btn-outline-secondary">Filter</button>
+    </div>
+</form>
+
+@if (Model.Issues.Count == 0)
+{
+    <p class="text-muted">No issues to show. When a tenant reports a problem, it appears here.</p>
+}
+else
+{
+    <table class="table">
+        <thead>
+            <tr><th>Problem</th><th>Property</th><th>Urgency</th><th>Status</th><th>Reported</th></tr>
+        </thead>
+        <tbody>
+            @foreach (var i in Model.Issues)
+            {
+                <tr>
+                    <td><a asp-action="Details" asp-route-id="@i.Id">@i.Title</a></td>
+                    <td>@i.PropertyName</td>
+                    <td>
+                        @if (i.Priority == RepairTracker.Domain.IssuePriority.Urgent)
+                        {
+                            <span class="badge text-bg-danger">Urgent</span>
+                        }
+                        else
+                        {
+                            @i.Priority
+                        }
+                    </td>
+                    <td>@i.Status</td>
+                    <td>@i.ReportedAtUtc.ToString("dd/MM/yyyy")</td>
+                </tr>
+            }
+        </tbody>
+    </table>
+}
