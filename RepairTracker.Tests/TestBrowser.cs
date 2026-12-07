@@ -1,8 +1,11 @@
-﻿using System.Text.RegularExpressions;
+﻿using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.Extensions.DependencyInjection;
 using RepairTracker.Domain;
 using RepairTracker.Web.Data;
+using RepairTracker.Web.Security;
+using System.ComponentModel;
+using System.Text.RegularExpressions;
 
 namespace RepairTracker.Tests;
 
@@ -68,6 +71,71 @@ public static partial class TestBrowser
         db.Properties.Add(property);
         await db.SaveChangesAsync();
         return property.Id;
+    }
+ // Creates an invite straight in the database and returns the raw token, like the link would carry.
+// A negative expiresInDays gives an invite that has already expired.
+public static async Task<string> AddInviteAsync(this TestApp app, Guid propertyId, string landlordId, int expiresInDays = 7)
+    {
+        using var scope = app.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+
+        var token = InviteTokens.Create();
+        var now = DateTime.UtcNow;
+
+        db.Invitations.Add(new Invitation
+        {
+            Id = Guid.NewGuid(),
+            TokenHash = InviteTokens.Hash(token),
+            Role = Roles.Tenant,
+            PropertyId = propertyId,
+            CreatedById = landlordId,
+            CreatedAtUtc = now.AddDays(expiresInDays - 7),
+            ExpiresAtUtc = now.AddDays(expiresInDays)
+        });
+        await db.SaveChangesAsync();
+        return token;
+    }
+
+    // Fills in the accept form like a brand new visitor. The anti-forgery token comes from the
+    // sign-in page, because a used or expired invite has no form to take one from.
+    public static Task<HttpResponseMessage> AcceptInviteAsync(
+        this HttpClient browser, string token, string email, Dictionary<string, string>? extraFields = null)
+    {
+        var fields = new Dictionary<string, string>
+        {
+            ["Token"] = token,
+            ["Email"] = email,
+            ["Password"] = Password,
+            ["ConfirmPassword"] = Password
+        };
+        foreach (var (key, value) in extraFields ?? [])
+            fields[key] = value;
+
+        return browser.PostFormAsync("/Auth/Login", "/Invites/Accept", fields);
+    }
+
+    // A tenant who moved in a month ago, set up directly so tests can try ending the tenancy
+    public static async Task<Guid> AddTenancyAsync(this TestApp app, Guid propertyId)
+    {
+        using var scope = app.Services.CreateScope();
+        var users = scope.ServiceProvider.GetRequiredService<UserManager<IdentityUser>>();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+
+        var email = $"tenant-{Guid.NewGuid():N}@example.test";
+        var tenant = new IdentityUser { UserName = email, Email = email };
+        await users.CreateAsync(tenant, Password);
+        await users.AddToRoleAsync(tenant, Roles.Tenant);
+
+        var tenancy = new Tenancy
+        {
+            Id = Guid.NewGuid(),
+            PropertyId = propertyId,
+            TenantId = tenant.Id,
+            StartDate = DateOnly.FromDateTime(DateTime.UtcNow).AddDays(-30)
+        };
+        db.Tenancies.Add(tenancy);
+        await db.SaveChangesAsync();
+        return tenancy.Id;
     }
 
     public static void EnsureRedirect(this HttpResponseMessage response) =>
