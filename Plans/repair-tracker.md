@@ -88,8 +88,8 @@ How we work: Sebastian writes the code for each milestone on its own branch and 
 | --- | --- |
 | M1 Skeleton | DONE |
 | M2 Properties | DONE |
-| M3 Invitations and tenancies | Started |
-| M4 Reporting issues | Not started |
+| M3 Invitations and tenancies | DONE |
+| M4 Reporting issues | DONE |
 | M5 Issue workflow | Not started |
 | M6 Contractors | Not started |
 | M7 Comments and timeline | Not started |

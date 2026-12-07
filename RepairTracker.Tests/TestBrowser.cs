@@ -6,6 +6,7 @@ using RepairTracker.Web.Data;
 using RepairTracker.Web.Security;
 using System.ComponentModel;
 using System.Text.RegularExpressions;
+using Microsoft.EntityFrameworkCore;
 
 namespace RepairTracker.Tests;
 
@@ -136,6 +137,52 @@ public static async Task<string> AddInviteAsync(this TestApp app, Guid propertyI
         db.Tenancies.Add(tenancy);
         await db.SaveChangesAsync();
         return tenancy.Id;
+    }
+    // A tenant living at the property, already signed in, so tests can act as them
+    public static async Task<(HttpClient Browser, string UserId, Guid TenancyId)> SignInNewTenantAsync(
+        this TestApp app, Guid propertyId)
+    {
+        var tenancyId = await app.AddTenancyAsync(propertyId);
+
+        string email;
+        using (var scope = app.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var users = scope.ServiceProvider.GetRequiredService<UserManager<IdentityUser>>();
+            var tenantId = await db.Tenancies.Where(t => t.Id == tenancyId).Select(t => t.TenantId).SingleAsync();
+            email = (await users.FindByIdAsync(tenantId))!.Email!;
+        }
+
+        var browser = app.CreateBrowser();
+        var signIn = await browser.PostFormAsync("/Auth/Login", "/Auth/Login", new()
+        {
+            ["Email"] = email,
+            ["Password"] = Password
+        });
+        signIn.EnsureRedirect();
+
+        return (browser, await app.UserIdForAsync(email), tenancyId);
+    }
+
+    // Ends a tenancy through the domain class, so the same rules apply as in the app
+    public static async Task EndTenancyAsync(this TestApp app, Guid tenancyId, DateOnly lastDay)
+    {
+        using var scope = app.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var tenancy = await db.Tenancies.SingleAsync(t => t.Id == tenancyId);
+        tenancy.End(lastDay);
+        await db.SaveChangesAsync();
+    }
+
+    // An issue put straight into the database, for tests about who can see it
+    public static async Task<Guid> AddIssueAsync(this TestApp app, Guid propertyId, string reportedById, string title)
+    {
+        using var scope = app.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var issue = Issue.Report(propertyId, reportedById, title, "Test description", IssuePriority.Normal, DateTime.UtcNow);
+        db.Issues.Add(issue);
+        await db.SaveChangesAsync();
+        return issue.Id;
     }
 
     public static void EnsureRedirect(this HttpResponseMessage response) =>
