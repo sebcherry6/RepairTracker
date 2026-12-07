@@ -133,7 +133,7 @@ public class InvitesController(
         await transaction.CommitAsync();
 
         await signIn.SignInAsync(user, isPersistent: false);
-        return RedirectToAction("Index", "Home");
+        return RedirectToAction("MyHome", "Issues");
     }
 
     // Finds a tenant invite that can still be used, plus its property. Null if there isn't one.

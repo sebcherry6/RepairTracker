@@ -1,5 +1,6 @@
 ﻿using Microsoft.EntityFrameworkCore;
 using RepairTracker.Web.Data;
+using RepairTracker.Domain;
 
 namespace RepairTracker.Web.Security;
 
@@ -11,15 +12,19 @@ public class PropertyAccess(AppDbContext db, TimeProvider clock)
     public Task<bool> IsLandlordAsync(string userId, Guid propertyId) =>
         db.Properties.AnyAsync(p => p.Id == propertyId && p.LandlordId == userId);
 
-    public Task<bool> IsCurrentTenantAsync(string userId, Guid propertyId)
+    // Properties this user lives in today. The one place the "current tenancy" rule is written for SQL.
+    public IQueryable<Property> CurrentHomesOf(string userId)
     {
         var today = Today;
 
-        // Same rule as Tenancy.IsCurrent, written out so SQL Server can run it
-        return db.Tenancies.AnyAsync(t =>
-            t.PropertyId == propertyId
-            && t.TenantId == userId
-            && t.StartDate <= today
-            && (t.EndDate == null || t.EndDate >= today));
+        return db.Tenancies
+            .Where(t => t.TenantId == userId
+                && t.StartDate <= today
+                && (t.EndDate == null || t.EndDate >= today))
+            .Join(db.Properties, t => t.PropertyId, p => p.Id, (t, p) => p)
+            .Distinct();
     }
+
+    public Task<bool> IsCurrentTenantAsync(string userId, Guid propertyId) =>
+        CurrentHomesOf(userId).AnyAsync(p => p.Id == propertyId);
 }
