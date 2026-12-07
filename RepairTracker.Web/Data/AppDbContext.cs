@@ -10,6 +10,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : IdentityDbCo
     public DbSet<Property> Properties => Set<Property>();
     public DbSet<Tenancy> Tenancies => Set<Tenancy>();
     public DbSet<Invitation> Invitations => Set<Invitation>();
+    public DbSet<Issue> Issues => Set<Issue>();
 
     protected override void OnModelCreating(ModelBuilder builder)
     {
@@ -63,6 +64,22 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : IdentityDbCo
             // Version stamp SQL Server changes on every update. If two requests try to use
             // the same invite at once, the second save fails instead of using it twice.
             e.Property<byte[]>("RowVersion").IsRowVersion();
+        });
+        builder.Entity<Issue>(e =>
+        {
+            e.Property(i => i.Title).HasMaxLength(120);
+            e.Property(i => i.Description).HasMaxLength(4000);
+
+            // Store enums as their names ("Urgent"), not numbers, so the data reads clearly
+            // and reordering the enum can't silently change old rows
+            e.Property(i => i.Priority).HasConversion<string>().HasMaxLength(20);
+            e.Property(i => i.Status).HasConversion<string>().HasMaxLength(20);
+
+            // Most lists are "this property's issues, newest first"
+            e.HasIndex(i => new { i.PropertyId, i.ReportedAtUtc });
+
+            e.HasOne<Property>().WithMany().HasForeignKey(i => i.PropertyId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<IdentityUser>().WithMany().HasForeignKey(i => i.ReportedById).OnDelete(DeleteBehavior.Restrict);
         });
     }
 }
